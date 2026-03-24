@@ -573,7 +573,7 @@ body {
                   <th>Company Name</th>
                   <th>Contact Email</th>
                   <th>API Key</th>
-                  <th>Status</th>
+                  <th>Plan & Status</th>
                   <th>Registered</th>
                   <th>Actions</th>
                 </tr>
@@ -606,25 +606,64 @@ body {
                     </div>
                   </td>
                   <td>
-                    <span class="badge-status badge-active">Protected</span>
+                    <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                      {% set plan = (comp.plan or 'free') | lower %}
+                      {% set plan_status = (comp.plan_status or 'active') | lower %}
+                      
+                      <span class="badge-status" style="
+                        background: {% if plan == 'free' %}rgba(100,116,139,0.15); color: #94a3b8;
+                                    {% elif plan == 'starter' %}rgba(56,189,248,0.15); color: #38bdf8;
+                                    {% elif plan == 'pro' %}rgba(167,139,250,0.15); color: #a78bfa;
+                                    {% else %}rgba(250,204,21,0.15); color: #facc15;{% endif %}">
+                        <i class="fa-solid fa-cube me-1"></i> {{ plan | title }}
+                      </span>
+                      
+                      {% if plan_status == 'active' %}
+                        <span class="badge-status badge-active">Active</span>
+                      {% elif plan_status == 'trial' %}
+                        <span class="badge-status" style="background: rgba(167,139,250,0.15); color: #a78bfa;" title="Trials until {{ comp.trial_ends_at[:10] if comp.trial_ends_at else 'unknown' }}">
+                          <i class="fa-solid fa-clock me-1"></i> Trial
+                        </span>
+                      {% elif plan_status == 'suspended' %}
+                        <span class="badge-status badge-locked">Suspended</span>
+                      {% else %}
+                        <span class="badge-status">{{ plan_status | title }}</span>
+                      {% endif %}
+                    </div>
                   </td>
                   <td style="color: var(--text-secondary); font-size: 0.85rem">
                     {{ comp.created_at[:10] if comp.created_at else '—' }}
                   </td>
                   <td>
                     <div style="display:flex; gap:6px; flex-wrap: wrap;">
-                      <button onclick="openIntegrationGuide('{{ comp.name }}', '{{ comp.api_key }}', '{{ comp.id }}')" class="btn-sm-action" style="background: rgba(108,92,231,0.12); color: #a78bfa; border: 1px solid rgba(108,92,231,0.25); white-space: nowrap;" title="Integration Guide">
-                        <i class="fa-solid fa-plug"></i> Guide
+                      <button onclick="openSetPlanModal('{{ comp.id }}', '{{ (comp.name or '')|replace(\"'\", \"\\\\'\") }}', '{{ comp.plan or 'free' }}')" class="btn-sm-action" style="background: rgba(167,139,250,0.15); color: #a78bfa; border: 1px solid rgba(167,139,250,0.3); white-space: nowrap;" title="Set Plan & Trial">
+                        <i class="fa-solid fa-crown"></i> Plan
                       </button>
-                      <button onclick="openEditHoursModal('{{ comp.id }}', '{{ comp.name }}')" class="btn-sm-action" style="background: rgba(56, 189, 248, 0.15); color: var(--info); border: 1px solid rgba(56, 189, 248, 0.3); white-space: nowrap;" title="Edit Working Hours">
-                        <i class="fa-solid fa-clock"></i> Hours
-                      </button>
-                      <form method="POST" action="/admin/companies/{{ comp.id }}/regenerate-key" style="display:inline; margin:0;" onsubmit="return confirm('Regenerate API key for {{ comp.name }}? The current key will stop working immediately. Companies using it must update their integration snippet.')">
-                        <button type="submit" class="btn-sm-action" style="background: rgba(245,158,11,0.12); color: #f59e0b; border: 1px solid rgba(245,158,11,0.25); white-space: nowrap;" title="Regenerate API Key">
-                          <i class="fa-solid fa-rotate"></i> Regen
+                      {% if (comp.plan_status or 'active')|lower == 'suspended' %}
+                      <form method="POST" action="/admin/companies/{{ comp.id }}/activate" style="display:inline; margin:0;" onsubmit="return confirm('Reactivate API access for {{ comp.name }}?')">
+                        <button type="submit" class="btn-sm-action" style="background: rgba(45,218,155,0.15); color: var(--success); border: 1px solid rgba(45,218,155,0.3); white-space: nowrap;" title="Activate Tenant">
+                          <i class="fa-solid fa-play"></i> Activate
                         </button>
                       </form>
-                      <form method="POST" action="/admin/companies/{{ comp.id }}/delete" style="display:inline; margin:0;" onsubmit="return confirm('Permanently delete {{ comp.name }}? This cannot be undone and will break any site using their API key.')">
+                      {% else %}
+                      <form method="POST" action="/admin/companies/{{ comp.id }}/suspend" style="display:inline; margin:0;" onsubmit="return confirm('Suspend API access for {{ comp.name }}? This instantly blocks their logins.')">
+                        <button type="submit" class="btn-sm-action" style="background: rgba(245,158,11,0.15); color: #f59e0b; border: 1px solid rgba(245,158,11,0.3); white-space: nowrap;" title="Suspend Tenant">
+                          <i class="fa-solid fa-pause"></i> Suspend
+                        </button>
+                      </form>
+                      {% endif %}
+                      <button onclick="openIntegrationGuide(this.dataset.name, '{{ comp.api_key }}', '{{ comp.id }}')" data-name="{{ (comp.name or '') | e }}" class="btn-sm-action" style="background: rgba(108,92,231,0.12); color: #a78bfa; border: 1px solid rgba(108,92,231,0.25); white-space: nowrap;" title="Integration Guide">
+                        <i class="fa-solid fa-plug"></i> Guide
+                      </button>
+                      <button onclick="openEditHoursModal('{{ comp.id }}', this.dataset.name)" data-name="{{ (comp.name or '') | e }}" class="btn-sm-action" style="background: rgba(56, 189, 248, 0.15); color: var(--info); border: 1px solid rgba(56, 189, 248, 0.3); white-space: nowrap;" title="Edit Working Hours">
+                        <i class="fa-solid fa-clock"></i> Hours
+                      </button>
+                      <form method="POST" action="/admin/companies/{{ comp.id }}/regenerate-key" style="display:inline; margin:0;" onsubmit="return confirm('Regenerate API key for {{ comp.name }}? The current key will stop working immediately.')">
+                        <button type="submit" class="btn-sm-action" style="background: rgba(245,158,11,0.12); color: #f59e0b; border: 1px solid rgba(245,158,11,0.25); white-space: nowrap;" title="Regenerate API Key">
+                          <i class="fa-solid fa-rotate"></i> 
+                        </button>
+                      </form>
+                      <form method="POST" action="/admin/companies/{{ comp.id }}/delete" style="display:inline; margin:0;" onsubmit="return confirm('Permanently delete {{ comp.name }}? This cannot be undone.')">
                         <button type="submit" class="btn-sm-action btn-delete" title="Delete Company">
                           <i class="fa-solid fa-trash"></i>
                         </button>
@@ -957,6 +996,50 @@ body {
 {% endblock %} 
 
 {% block scripts %} 
+<!-- ===== Set Plan Modal ===== -->
+<div id="setPlanModal" style="display: none; position: fixed; inset: 0; z-index: 2000; background: rgba(0, 0, 0, 0.65); backdrop-filter: blur(4px); align-items: center; justify-content: center;">
+  <div style="background: var(--bg-card, #1a1d2e); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 18px; width: 100%; max-width: 480px; margin: 20px; padding: 32px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5); animation: modalIn 0.2s ease;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
+      <h2 style="margin: 0; font-size: 1.2rem; font-weight: 700; color: var(--text-primary);">
+        <i class="fa-solid fa-crown me-2" style="color: #a78bfa"></i> Set Tenant Plan
+      </h2>
+      <button onclick="closeSetPlanModal()" style="background: none; border: none; cursor: pointer; color: var(--text-secondary); font-size: 1.4rem;">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </div>
+    
+    <p id="setPlanDesc" style="color: var(--text-secondary); font-size: 0.9rem; margin-top: -10px; margin-bottom: 24px;">Update plan for tenant.</p>
+
+    <form id="setPlanForm" method="POST" autocomplete="off">
+      <div class="mb-4">
+        <label class="form-label"><i class="fa-solid fa-cube me-1"></i> Billing Plan</label>
+        <select name="plan" id="setPlanSelect" class="form-control" style="appearance: auto; cursor: pointer;">
+          <option value="free">Free (5 Employees)</option>
+          <option value="starter">Starter (50 Employees, Alerts)</option>
+          <option value="pro">Pro (Unlimited, Priority API)</option>
+          <option value="enterprise">Enterprise (Unlimited, Dedicated)</option>
+        </select>
+      </div>
+      
+      <div class="mb-4">
+        <label class="form-label"><i class="fa-solid fa-clock me-1"></i> Grant Free Trial <span style="color:var(--text-secondary); font-size:0.8rem;">(optional)</span></label>
+        <div style="display:flex; align-items:center; gap: 10px;">
+            <input type="number" name="trial_days" class="form-control" placeholder="e.g. 7" min="1" max="90" style="width: 100px;" />
+            <span style="color: var(--text-secondary); font-size: 0.9rem;">days</span>
+        </div>
+        <div class="form-text" style="color: rgba(255,255,255,0.35); font-size: 0.78rem; margin-top:6px;">If set, account status becomes "trial". After expiry, API access is suspended unless they pay. Leave blank for immediate active status.</div>
+      </div>
+      
+      <div style="display: flex; gap: 12px; justify-content: flex-end">
+        <button type="button" onclick="closeSetPlanModal()" style="padding: 10px 20px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.12); background: transparent; color: var(--text-secondary); cursor: pointer; font-size: 0.88rem;">Cancel</button>
+        <button type="submit" class="btn-primary-custom" style="padding: 10px 24px; font-size: 0.88rem; border-radius: 8px;">
+          <i class="fa-solid fa-save me-1"></i> Save Changes
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
   // Tab Switching Logic
@@ -1119,6 +1202,22 @@ body {
     function closeEditHoursModal() {
       document.getElementById('editHoursModal').style.display = 'none';
     }
+
+    window.openSetPlanModal = function(companyId, companyName, currentPlan) {
+      document.getElementById('setPlanForm').action = "/admin/companies/" + companyId + "/set-plan";
+      document.getElementById('setPlanDesc').innerHTML = "Update plan for <strong>" + companyName + "</strong>.";
+      document.getElementById('setPlanSelect').value = currentPlan.toLowerCase() || 'free';
+      document.getElementById('setPlanModal').style.display = 'flex';
+      document.body.style.overflow = 'hidden';
+    };
+
+    window.closeSetPlanModal = function() {
+      document.getElementById('setPlanModal').style.display = 'none';
+      document.body.style.overflow = '';
+    };
+
+    // Initialize logic checking hash...
+    const hash = window.location.hash.replace('#', '');
 
   // ─── Integration Guide Modal ───
   const IDS_HOST = window.location.origin;

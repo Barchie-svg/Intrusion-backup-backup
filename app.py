@@ -37,8 +37,17 @@ from sql_queries import (
     get_setting, update_setting, get_system_settings, update_system_settings,
     # SaaS Companies
     get_all_companies, create_company, get_company_by_id,
-    delete_company, regenerate_company_api_key
+    delete_company, regenerate_company_api_key,
+    update_company_plan, suspend_company, activate_company, get_plan_limits
 )
+
+import stripe
+from config import (
+    STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY, STRIPE_WEBHOOK_SECRET,
+    STRIPE_PRICE_STARTER, STRIPE_PRICE_PRO, STRIPE_PRICE_ENTERPRISE,
+    APP_URL
+)
+stripe.api_key = STRIPE_SECRET_KEY
 
 # ─────────────────────────────────────────────
 #  Flask Setup
@@ -674,6 +683,50 @@ def admin_regenerate_company_key(company_id):
     return redirect(url_for('admin_dashboard'))
 
 
+# ── Admin Plan Controls ──────────────────────────────────────────────────
+
+@app.route("/admin/companies/<company_id>/set-plan", methods=["POST"])
+def admin_set_company_plan(company_id):
+    """Admin-only: update a tenant's plan and optionally grant a trial."""
+    if not session.get("admin_logged_in"):
+        return redirect("/")
+        
+    plan = request.form.get("plan", "free")
+    trial_days = request.form.get("trial_days")
+    
+    trial_ends_at = None
+    if trial_days and trial_days.isdigit() and int(trial_days) > 0:
+        end_date = datetime.now(timezone.utc) + timedelta(days=int(trial_days))
+        trial_ends_at = end_date.isoformat()
+        plan_status = "trial"
+    else:
+        plan_status = "active"
+
+    update_company_plan(company_id, plan, plan_status, trial_ends_at)
+    flash(f"Plan for company updated to {plan.title()} ({plan_status}).", "success")
+    log_audit_action(session.get("admin_username"), f"Set Plan: {plan}", company_id, request.remote_addr)
+    return redirect(url_for('admin_dashboard'))
+
+@app.route("/admin/companies/<company_id>/suspend", methods=["POST"])
+def admin_suspend_company(company_id):
+    """Admin-only: suspend a company's API access."""
+    if not session.get("admin_logged_in"):
+        return redirect("/")
+    suspend_company(company_id)
+    flash("Company API access has been suspended.", "warning")
+    log_audit_action(session.get("admin_username"), "Suspend Company", company_id, request.remote_addr)
+    return redirect(url_for('admin_dashboard'))
+
+@app.route("/admin/companies/<company_id>/activate", methods=["POST"])
+def admin_activate_company(company_id):
+    """Admin-only: reactivate a suspended company."""
+    if not session.get("admin_logged_in"):
+        return redirect("/")
+    activate_company(company_id)
+    flash("Company API access has been reactivated.", "success")
+    log_audit_action(session.get("admin_username"), "Activate Company", company_id, request.remote_addr)
+    return redirect(url_for('admin_dashboard'))
+
 @app.route("/api/v1/health", methods=["GET"])
 def api_health():
     """Public health check endpoint — used by integration guide's 'Test Connection' button."""
@@ -854,6 +907,19 @@ def evaluate_login():
         return jsonify({"status": "deny", "reason": "Invalid API Key"}), 401
 
     company_id = company["id"]
+    
+    # Check plan status
+    plan_status = company.get("plan_status", "active")
+    if plan_status == "suspended":
+        return jsonify({"status": "deny", "reason": "Account suspended. Please contact SecureIDS support."}), 403
+    elif plan_status == "trial":
+        trial_ends_at_str = company.get("trial_ends_at")
+        if trial_ends_at_str:
+            trial_end_date = datetime.fromisoformat(trial_ends_at_str.replace("Z", "+00:00"))
+            if datetime.now(timezone.utc) > trial_end_date:
+                # Auto-suspend
+                suspend_company(company_id)
+                return jsonify({"status": "deny", "reason": "Free trial expired. Please upgrade your plan."}), 403
     identifier = data.get("identifier", "unknown")
     url = data.get("url", "unknown_site")
     ip_address = request.remote_addr
@@ -916,6 +982,18 @@ def api_full_login():
         return jsonify({"status": "deny", "reason": "Invalid API key."}), 401
 
     company_id = company["id"]
+
+    # Check plan status
+    plan_status = company.get("plan_status", "active")
+    if plan_status == "suspended":
+        return jsonify({"status": "deny", "reason": "Account suspended. Please contact SecureIDS support."}), 403
+    elif plan_status == "trial":
+        trial_ends_at_str = company.get("trial_ends_at")
+        if trial_ends_at_str:
+            trial_end_date = datetime.fromisoformat(trial_ends_at_str.replace("Z", "+00:00"))
+            if datetime.now(timezone.utc) > trial_end_date:
+                suspend_company(company_id)
+                return jsonify({"status": "deny", "reason": "Free trial expired. Please upgrade your plan."}), 403
 
     # 2. Extract credentials
     identifier = data.get("identifier", "").strip()
@@ -1004,7 +1082,8 @@ def api_full_login():
 #  Integration Developer Portal
 # ─────────────────────────────────────────────
 @app.route("/integration", methods=["GET", "POST"])
-def integration_portal():
+@app.route("/tenant/login", methods=["GET", "POST"])
+def tenant_login():
     """SaaS Tenant Login Portal."""
     if session.get("company_logged_in"):
         return redirect("/integration/dashboard")
@@ -1069,21 +1148,23 @@ def integration_portal():
 
 @app.route("/integration/dashboard")
 def integration_dashboard():
-    """SaaS Tenant Dashboard showing API Key and configuration."""
+    """SaaS Tenant Dashboard showing API Key, stats, and logs."""
     if not session.get("company_logged_in"):
         flash("Please log in to access the Tenant Portal.", "warning")
         return redirect("/integration")
         
     company_id = session.get("company_id")
-    from sql_queries import get_company_by_id, get_company_settings
+    from sql_queries import get_company_by_id, get_company_settings, get_company_stats, get_recent_intrusion_logs
     company = get_company_by_id(company_id)
     if not company:
         session.pop("company_logged_in", None)
         return redirect("/integration")
         
     settings = get_company_settings(company_id) or {}
+    stats = get_company_stats(company_id)
+    logs = get_recent_intrusion_logs(limit=20, company_id=company_id)
     host = request.host_url.rstrip("/")
-    return render_template("integration.html", company=company, settings=settings, ids_host=host)
+    return render_template("integration.html", company=company, settings=settings, ids_host=host, stats=stats, logs=logs)
 
 @app.route("/integration/settings", methods=["POST"])
 def integration_settings():
@@ -1216,7 +1297,99 @@ def test_customer():
 def test_customer_dashboard():
     return render_template("test_customer_dashboard.html")
 
+# ─────────────────────────────────────────────
+#  SaaS Billing & Stripe Routes
+# ─────────────────────────────────────────────
+
+@app.route("/pricing")
+def pricing():
+    company_id = session.get("company_id")
+    company = get_company_by_id(company_id) if company_id else None
+    return render_template("pricing.html", company=company)
+
+@app.route("/checkout/<plan>", methods=["POST"])
+def checkout(plan):
+    company_id = session.get("company_id")
+    if not company_id:
+        flash("You must be logged in as a tenant to subscribe.", "danger")
+        return redirect(url_for("tenant_login"))
+
+    prices = {
+        "starter": STRIPE_PRICE_STARTER,
+        "pro": STRIPE_PRICE_PRO,
+        "enterprise": STRIPE_PRICE_ENTERPRISE
+    }
+    
+    price_id = prices.get(plan)
+    if not price_id:
+        flash("Invalid plan selected.", "danger")
+        return redirect(url_for("pricing"))
+
+    try:
+        checkout_session = stripe.checkout.Session.create(
+            payment_method_types=["card"],
+            line_items=[{"price": price_id, "quantity": 1}],
+            mode="subscription",
+            client_reference_id=company_id,
+            success_url=APP_URL + url_for("checkout_success") + "?session_id={CHECKOUT_SESSION_ID}",
+            cancel_url=APP_URL + url_for("checkout_cancel"),
+            metadata={"plan": plan, "company_id": company_id}
+        )
+        return redirect(checkout_session.url, code=303)
+    except Exception as e:
+        flash(f"Stripe Error: {str(e)}", "danger")
+        return redirect(url_for("pricing"))
+
+@app.route("/checkout/success")
+def checkout_success():
+    session_id = request.args.get("session_id")
+    if not session_id:
+        return redirect(url_for("integration_dashboard"))
+
+    try:
+        checkout_session = stripe.checkout.Session.retrieve(session_id)
+        company_id = checkout_session.metadata.get("company_id")
+        plan = checkout_session.metadata.get("plan")
+        customer_id = checkout_session.customer
+        subscription_id = checkout_session.subscription
+
+        if company_id and plan:
+            update_company_plan(company_id, plan, "active", stripe_customer_id=customer_id, stripe_subscription_id=subscription_id)
+            flash(f"Payment successful! You are now on the {plan.title()} plan.", "success")
+        
+        return redirect(url_for("integration_dashboard"))
+    except Exception as e:
+        flash(f"Error retrieving subscription details: {str(e)}", "danger")
+        return redirect(url_for("integration_dashboard"))
+
+@app.route("/checkout/cancel")
+def checkout_cancel():
+    flash("Checkout was cancelled. Your plan has not changed.", "warning")
+    return redirect(url_for("pricing"))
+
+@app.route("/stripe/webhook", methods=["POST"])
+def stripe_webhook():
+    payload = request.get_data(as_text=True)
+    sig_header = request.headers.get("Stripe-Signature", "")
+
+    try:
+        event = stripe.Webhook.construct_event(payload, sig_header, STRIPE_WEBHOOK_SECRET)
+    except Exception as e:
+        return jsonify(error=str(e)), 400
+
+    if event["type"] == "customer.subscription.deleted":
+        sub = event["data"]["object"]
+        from sql_queries import supabase
+        res = supabase.table("companies").select("id").eq("stripe_subscription_id", sub["id"]).execute()
+        if res.data:
+            suspend_company(res.data[0]["id"])
+
+    return jsonify(success=True)
+
+# ── End Stripe Routes ────────────────────────────────────────
+
 if __name__ == "__main__":
     import os
     port = int(os.environ.get("PORT", 5000))
-    app.run(debug=False, host="0.0.0.0", port=port)
+
+    app.run(debug=True, host="0.0.0.0", port=port)

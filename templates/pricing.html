@@ -1,0 +1,304 @@
+{% extends "layout.html" %}
+{% block title %}Pricing - SecureIDS{% endblock %}
+{% block content %}
+<style>
+/* Pricing Page Styling */
+.pricing-hero {
+  text-align: center;
+  padding: 60px 20px 40px;
+  background: radial-gradient(ellipse at top, rgba(108, 92, 231, 0.15) 0%, transparent 70%);
+}
+.pricing-hero h1 {
+  font-size: 2.5rem;
+  font-weight: 800;
+  margin-bottom: 16px;
+  background: linear-gradient(135deg, #fff, #a5b4fc);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.pricing-hero p {
+  font-size: 1.1rem;
+  color: var(--text-secondary);
+  max-width: 600px;
+  margin: 0 auto;
+}
+
+.pricing-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 30px;
+  padding: 20px 40px 80px;
+  max-width: 1400px;
+  margin: 0 auto;
+}
+
+.pricing-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  padding: 40px 30px;
+  width: 100%;
+  max-width: 320px;
+  position: relative;
+  transition: transform 0.3s ease, box-shadow 0.3s ease, border-color 0.3s ease;
+  display: flex;
+  flex-direction: column;
+}
+.pricing-card:hover {
+  transform: translateY(-8px);
+  border-color: rgba(108, 92, 231, 0.4);
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3);
+}
+
+.pricing-card.popular {
+  border-color: var(--accent);
+  background: linear-gradient(180deg, rgba(108, 92, 231, 0.05) 0%, var(--bg-card) 100%);
+  box-shadow: 0 8px 32px rgba(108, 92, 231, 0.15);
+}
+.popular-badge {
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: linear-gradient(135deg, var(--accent), #7c3aed);
+  color: white;
+  padding: 6px 16px;
+  border-radius: 20px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  box-shadow: 0 4px 15px rgba(108, 92, 231, 0.4);
+}
+
+.plan-name {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 8px;
+}
+.plan-price {
+  font-size: 2.8rem;
+  font-weight: 800;
+  color: white;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+.plan-price span {
+  font-size: 1rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.plan-desc {
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  margin-bottom: 30px;
+  min-height: 48px;
+}
+
+.plan-features {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 40px 0;
+  flex: 1;
+}
+.plan-features li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 16px;
+  font-size: 0.95rem;
+  color: var(--text-primary);
+}
+.plan-features i {
+  color: var(--accent);
+  margin-top: 4px;
+  font-size: 0.9rem;
+}
+.plan-features .missing i {
+  color: rgba(255,255,255,0.2);
+}
+.plan-features .missing span {
+  color: rgba(255,255,255,0.4);
+  text-decoration: line-through;
+}
+
+.btn-plan {
+  width: 100%;
+  padding: 14px;
+  border-radius: 12px;
+  font-weight: 600;
+  font-size: 1rem;
+  text-align: center;
+  cursor: pointer;
+  transition: all 0.2s;
+  border: none;
+}
+.btn-free {
+  background: rgba(255,255,255,0.05);
+  color: white;
+  border: 1px solid var(--border);
+}
+.btn-free:hover {
+  background: rgba(255,255,255,0.1);
+}
+.btn-accent {
+  background: linear-gradient(135deg, var(--accent), #7c3aed);
+  color: white;
+  box-shadow: 0 4px 15px var(--accent-glow);
+}
+.btn-accent:hover {
+  filter: brightness(1.1);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px var(--accent-glow);
+}
+
+.current-plan-badge {
+  background: rgba(45, 212, 167, 0.15);
+  color: var(--success);
+  border: 1px solid rgba(45, 212, 167, 0.3);
+  padding: 14px;
+  border-radius: 12px;
+  text-align: center;
+  font-weight: 600;
+  font-size: 1rem;
+  display: block;
+}
+
+@media (max-width: 768px) {
+  .pricing-grid {
+    padding: 20px 20px 60px;
+  }
+}
+</style>
+
+
+
+<div class="pricing-hero">
+  <h1>Simple, transparent pricing</h1>
+  <p>Protect your employees from unauthorized access with a plan that scales as you grow.</p>
+</div>
+
+<!-- Flash Messages -->
+<div class="container" style="max-width: 800px; margin: 0 auto; padding: 0 20px;">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      {% for category, message in messages %}
+        <div class="alert-custom alert-{{ category }}" style="margin-bottom: 20px;">
+          <i class="fa-solid fa-circle-info"></i> {{ message }}
+        </div>
+      {% endfor %}
+    {% endif %}
+  {% endwith %}
+</div>
+
+<div class="pricing-grid">
+  
+  <!-- FREE PLAN -->
+  <div class="pricing-card">
+    <div class="plan-name">Free</div>
+    <div class="plan-price">$0<span>/mo</span></div>
+    <div class="plan-desc">For small teams getting started with intrusion detection.</div>
+    
+    <ul class="plan-features">
+      <li><i class="fa-solid fa-check"></i> <span>Up to 5 Employees monitored</span></li>
+      <li><i class="fa-solid fa-check"></i> <span>Basic Login Protection</span></li>
+      <li><i class="fa-solid fa-check"></i> <span>3 Failed Attempts Lockout</span></li>
+      <li class="missing"><i class="fa-solid fa-xmark"></i> <span>Working Hours Enforcement</span></li>
+      <li class="missing"><i class="fa-solid fa-xmark"></i> <span>Email Alert Notifications</span></li>
+      <li class="missing"><i class="fa-solid fa-xmark"></i> <span>Admin Dashboard Access</span></li>
+    </ul>
+    
+    {% if not company %}
+      <a href="/integration#register" class="btn-plan btn-free" style="text-decoration: none;">Get Started Free</a>
+    {% elif company.plan == 'free' %}
+      <div class="current-plan-badge">Current Plan</div>
+    {% else %}
+      <button class="btn-plan btn-free" disabled style="opacity:0.5; cursor:not-allowed;">Included</button>
+    {% endif %}
+  </div>
+
+  <!-- STARTER PLAN -->
+  <div class="pricing-card">
+    <div class="plan-name">Starter</div>
+    <div class="plan-price">$49<span>/mo</span></div>
+    <div class="plan-desc">Perfect for growing businesses needing basic compliance.</div>
+    
+    <ul class="plan-features">
+      <li><i class="fa-solid fa-check"></i> <span>Up to 50 Employees monitored</span></li>
+      <li><i class="fa-solid fa-check"></i> <span>Basic Login Protection</span></li>
+      <li><i class="fa-solid fa-check"></i> <span>3 Failed Attempts Lockout</span></li>
+      <li><i class="fa-solid fa-check"></i> <span>Admin Dashboard Access</span></li>
+      <li class="missing"><i class="fa-solid fa-xmark"></i> <span>Working Hours Enforcement</span></li>
+      <li class="missing"><i class="fa-solid fa-xmark"></i> <span>Email Alert Notifications</span></li>
+    </ul>
+
+    {% if not company %}
+      <a href="/tenant/login" class="btn-plan btn-free" style="text-decoration: none;">Login to Subscribe</a>
+    {% elif company.plan == 'starter' %}
+      <div class="current-plan-badge">Current Plan</div>
+    {% else %}
+      <form action="/checkout/starter" method="POST" style="margin:0;">
+        <button type="submit" class="btn-plan btn-free">Upgrade to Starter</button>
+      </form>
+    {% endif %}
+  </div>
+
+  <!-- PRO PLAN -->
+  <div class="pricing-card popular">
+    <div class="popular-badge">Most Popular</div>
+    <div class="plan-name">Pro</div>
+    <div class="plan-price">$199<span>/mo</span></div>
+    <div class="plan-desc">Complete security toolkit for established organizations.</div>
+    
+    <ul class="plan-features">
+      <li><i class="fa-solid fa-check"></i> <span>Unlimited Employees monitored</span></li>
+      <li><i class="fa-solid fa-check"></i> <span>Admin Dashboard Access</span></li>
+      <li><i class="fa-solid fa-check"></i> <span>Working Hours Enforcement</span></li>
+      <li><i class="fa-solid fa-check"></i> <span>Instant Email Alerts</span></li>
+      <li><i class="fa-solid fa-check"></i> <span>SaaS API Integration</span></li>
+      <li class="missing"><i class="fa-solid fa-xmark"></i> <span>Dedicated Account Manager</span></li>
+    </ul>
+
+    {% if not company %}
+      <a href="/tenant/login" class="btn-plan btn-accent" style="text-decoration: none;">Login to Subscribe</a>
+    {% elif company.plan == 'pro' %}
+      <div class="current-plan-badge" style="background: rgba(108, 92, 231, 0.2); border-color: var(--accent); color: #fff;">Current Plan</div>
+    {% else %}
+      <form action="/checkout/pro" method="POST" style="margin:0;">
+        <button type="submit" class="btn-plan btn-accent">Upgrade to Pro</button>
+      </form>
+    {% endif %}
+  </div>
+
+  <!-- ENTERPRISE PLAN -->
+  <div class="pricing-card">
+    <div class="plan-name">Enterprise</div>
+    <div class="plan-price">$499<span>/mo</span></div>
+    <div class="plan-desc">Advanced security and support for large scale operations.</div>
+    
+    <ul class="plan-features">
+      <li><i class="fa-solid fa-check"></i> <span>Unlimited Employees monitored</span></li>
+      <li><i class="fa-solid fa-check"></i> <span>Working Hours Enforcement</span></li>
+      <li><i class="fa-solid fa-check"></i> <span>Instant Email Alerts</span></li>
+      <li><i class="fa-solid fa-check"></i> <span>Priority API Performance</span></li>
+      <li><i class="fa-solid fa-check"></i> <span>Custom Security Policies</span></li>
+      <li><i class="fa-solid fa-check"></i> <span>Dedicated Account Manager</span></li>
+    </ul>
+
+    {% if not company %}
+      <a href="/tenant/login" class="btn-plan btn-free" style="text-decoration: none;">Login to Subscribe</a>
+    {% elif company.plan == 'enterprise' %}
+      <div class="current-plan-badge">Current Plan</div>
+    {% else %}
+      <form action="/checkout/enterprise" method="POST" style="margin:0;">
+        <button type="submit" class="btn-plan btn-free">Contact Sales / Upgrade</button>
+      </form>
+    {% endif %}
+  </div>
+
+</div>
+{% endblock %}

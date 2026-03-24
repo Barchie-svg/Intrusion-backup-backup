@@ -16,6 +16,15 @@ SUPABASE_KEY = os.environ.get(
 # ── Flask ──────────────────────────────────────────────────
 SECRET_KEY = os.environ.get("SECRET_KEY", "supersecretkey-ids-2026")
 
-# Hardcoded emails have been removed. System administrators can update 
-# these dynamically via the database ('system_settings' table) 
+# ── Stripe Billing ─────────────────────────────────────────
+STRIPE_SECRET_KEY      = os.environ.get("STRIPE_SECRET_KEY", "")
+STRIPE_PUBLISHABLE_KEY = os.environ.get("STRIPE_PUBLISHABLE_KEY", "")
+STRIPE_WEBHOOK_SECRET  = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
+STRIPE_PRICE_STARTER   = os.environ.get("STRIPE_PRICE_STARTER", "")
+STRIPE_PRICE_PRO       = os.environ.get("STRIPE_PRICE_PRO", "")
+STRIPE_PRICE_ENTERPRISE = os.environ.get("STRIPE_PRICE_ENTERPRISE", "")
+APP_URL                = os.environ.get("APP_URL", "http://localhost:5000")
+
+# Hardcoded emails have been removed. System administrators can update
+# these dynamically via the database ('system_settings' table)
 # and the Admin Dashboard.

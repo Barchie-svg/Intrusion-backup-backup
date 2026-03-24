@@ -139,11 +139,39 @@ def update_company_password(company_id: str, password_hash: str):
 
 def update_company_hours(company_id: str, working_hours_start: str, working_hours_end: str):
     """Admin only: Update specific company's working hours."""
-    data = {
-        "working_hours_start": working_hours_start,
-        "working_hours_end": working_hours_end
-    }
+    data = {"working_hours_start": working_hours_start, "working_hours_end": working_hours_end}
     supabase.table("company_settings").update(data).eq("company_id", company_id).execute()
+
+# ── SaaS Billing & Plan Management ──────────────────────────────
+
+def get_plan_limits(plan: str) -> dict:
+    """Returns the resource limits and features for a given plan."""
+    plan = (plan or "free").lower()
+    limits = {
+        "free": {"max_employees": 5, "email_alerts": False, "api_access": "basic", "support": "community"},
+        "starter": {"max_employees": 50, "email_alerts": True, "api_access": "full", "support": "email"},
+        "pro": {"max_employees": 999999, "email_alerts": True, "api_access": "full_priority", "support": "priority"},
+        "enterprise": {"max_employees": 999999, "email_alerts": True, "api_access": "dedicated", "support": "24/7_dedicated"}
+    }
+    return limits.get(plan, limits["free"])
+
+def update_company_plan(company_id: str, plan: str, plan_status: str, trial_ends_at: Optional[str] = None, 
+                       stripe_customer_id: Optional[str] = None, stripe_subscription_id: Optional[str] = None):
+    """Update a company's subscription plan and related Stripe IDs."""
+    data = {"plan": plan.lower(), "plan_status": plan_status.lower()}
+    if trial_ends_at is not None: data["trial_ends_at"] = trial_ends_at
+    if stripe_customer_id is not None: data["stripe_customer_id"] = stripe_customer_id
+    if stripe_subscription_id is not None: data["stripe_subscription_id"] = stripe_subscription_id
+    
+    supabase.table("companies").update(data).eq("id", company_id).execute()
+
+def suspend_company(company_id: str):
+    """Admin only: Suspend a company's API access (past due or manual)."""
+    supabase.table("companies").update({"plan_status": "suspended"}).eq("id", company_id).execute()
+
+def activate_company(company_id: str):
+    """Admin only: Reactivate a suspended company."""
+    supabase.table("companies").update({"plan_status": "active"}).eq("id", company_id).execute()
 
 # ─────────────────────────────────────────────
 #  Profile Queries
@@ -359,6 +387,27 @@ def get_recent_audit_logs(limit: int = 50, company_id=None):
         return res.data or []
     except Exception:
         return []
+
+def get_company_stats(company_id: str):
+    """Calculate key security metrics for a specific SaaS tenant."""
+    stats = {
+        "total_employees": 0,
+        "recent_lockouts": 0,
+        "after_hours_intrusions": 0
+    }
+    try:
+        emp_res = supabase.table("employees").select("id", count="exact").eq("company_id", company_id).execute()
+        stats["total_employees"] = emp_res.count if emp_res.count else len(emp_res.data) if emp_res.data else 0
+        
+        lock_res = supabase.table("intrusion_logs").select("id", count="exact").eq("company_id", company_id).ilike("reason", "%locked%").execute()
+        stats["recent_lockouts"] = lock_res.count if lock_res.count else len(lock_res.data) if lock_res.data else 0
+        
+        time_res = supabase.table("intrusion_logs").select("id", count="exact").eq("company_id", company_id).ilike("reason", "%time%").execute()
+        stats["after_hours_intrusions"] = time_res.count if time_res.count else len(time_res.data) if time_res.data else 0
+        
+    except Exception as e:
+        print(f"[DB ERROR] get_company_stats failed: {e}")
+    return stats
 
 # ─────────────────────────────────────────────
 #  System Settings Queries
